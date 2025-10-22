@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Panel ESP8266 - panelesp</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#06b6d4;--muted:#94a3b8;--on:#10b981;--off:#ef4444}
+    *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{margin:0;background:linear-gradient(180deg,#071027 0%,#071733 100%);color:#e6eef6;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .wrap{width:100%;max-width:980px}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    .logo{width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#8b5cf6);display:flex;align-items:center;justify-content:center;font-weight:700}
+    .title{font-size:18px;font-weight:600}
+    .subtitle{color:var(--muted);font-size:13px}
+    .card{background:rgba(255,255,255,0.02);padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6);}
+    .row{display:flex;gap:12px;align-items:center}
+    .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px}
+    label{font-size:13px;color:var(--muted)}
+    input[type=text], select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    button{padding:10px 12px;border-radius:10px;border:none;background:var(--accent);color:#041226;font-weight:600;cursor:pointer}
+    .toggle{display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent)}
+    .big{font-size:20px;font-weight:700}
+    .small{font-size:13px;color:var(--muted)}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:999px;background:rgba(255,255,255,0.03)}
+    .status{padding:6px 10px;border-radius:8px;background:rgba(255,255,255,0.02);font-weight:600}
+    .on{background:linear-gradient(90deg,var(--on),#059669);color:#02150f}
+    .off{background:linear-gradient(90deg,var(--off),#b91c1c);color:#2b0505}
+    footer{margin-top:12px;color:var(--muted);font-size:13px}
+    .flex{display:flex;gap:10px;align-items:center}
+    .enabled{color:var(--on);font-weight:700}
+    .error{color:#f87171}
+    @media (max-width:560px){header{flex-direction:column;align-items:flex-start}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">ESP</div>
+      <div>
+        <div class="title">Panel para ESP8266</div>
+        <div class="subtitle">Página web para controlar un ESP8266 — escribe la IP para conectar</div>
+      </div>
+    </header>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div style="flex:1;margin-right:12px">
+          <label>IP del ESP8266</label>
+          <input id="espIp" type="text" value="10.0.8.12" />
+          <div class="controls">
+            <div>
+              <label>Probar conexión</label>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button id="btnPing">Conectar / Ping</button>
+                <button id="btnRefresh">Actualizar estado</button>
+              </div>
+              <div style="margin-top:10px"><span id="connStatus" class="status">No conectado</span> <span id="lastResp" class="small" style="margin-left:8px"></span></div>
+            </div>
+
+            <div>
+              <label>Endpoint de control (plantilla)</label>
+              <select id="endpointTpl">
+                <option value="/gpio/{pin}/{state}">/gpio/{pin}/{state}</option>
+                <option value="/digital/{pin}/{state}">/digital/{pin}/{state}</option>
+                <option value="/relay/{pin}?state={state}">/relay/{pin}?state={state}</option>
+                <option value="/set?pin={pin}&value={state}">/set?pin={pin}&value={state}</option>
+              </select>
+              <div class="small" style="margin-top:6px">Reemplace <code>{pin}</code> y <code>{state}</code> (state: 0 o 1).</div>
+            </div>
+
+            <div>
+              <label>Opciones</label>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button id="btnUseGet">Usar GET</button>
+                <button id="btnUsePost">Usar POST</button>
+              </div>
+              <div class="small" style="margin-top:8px">Si usas POST, el cuerpo JSON será: {"{"}"pin":PIN,"{"}"state":STATE}</div>
+            </div>
+          </div>
+        </div>
+
+        <div style="width:360px">
+          <div class="toggle">
+            <div>
+              <div class="big" id="uptime">—</div>
+              <div class="small">Estado rápido del dispositivo</div>
+            </div>
+            <div style="text-align:right">
+              <div class="pill">IP: <strong id="ipShow">10.0.8.12</strong></div>
+              <div style="height:8px"></div>
+              <div id="health" class="status">Sin datos</div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <label>Registros</label>
+            <div id="log" style="height:160px;overflow:auto;padding:8px;margin-top:8px;border-radius:8px;background:rgba(0,0,0,0.2);font-size:13px"></div>
+          </div>
+        </div>
+      </div>
+
+      <hr style="margin:14px 0;border-color:rgba(255,255,255,0.03)" />
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <div class="title">Salidas / Relays</div>
+          <div class="small">Haz click para alternar (0/1)</div>
+        </div>
+
+        <div id="outputs" class="controls">
+          <!-- JS generará botones -->
+        </div>
+
+      </div>
+
+      <footer>
+        <div>Notas: 1) Tu ESP debe aceptar peticiones desde la IP donde cargas esta página (CORS). 2) Ajusta los endpoints según tu firmware. 3) Si el navegador bloquea la petición por CORS, añade en el ESP8266: <code>server.sendHeader("Access-Control-Allow-Origin","*");</code></div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // Config
+    const defaultPins = [0,2,4,5];
+    let usePost = false;
+
+    function log(msg, level='info'){
+      const el = document.getElementById('log');
+      const time = new Date().toLocaleTimeString();
+      const line = document.createElement('div');
+      line.textContent = `[${time}] ${msg}`;
+      if(level==='error') line.style.color = '#f87171';
+      el.prepend(line);
+    }
+
+    function buildUrl(ip, tpl, pin, state){
+      let path = tpl.replace('{pin}', encodeURIComponent(pin)).replace('{state}', encodeURIComponent(state));
+      if(!path.startsWith('/')) path = '/' + path;
+      return `http://${ip}${path}`;
+    }
+
+    async function sendCommand(pin, state){
+      const ip = document.getElementById('espIp').value.trim();
+      const tpl = document.getElementById('endpointTpl').value;
+      const url = buildUrl(ip, tpl, pin, state);
+      try{
+        let res;
+        if(usePost){
+          res = await fetch(url, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin, state})});
+        } else {
+          res = await fetch(url);
+        }
+        const text = await res.text();
+        log(`-> ${url}  [HTTP ${res.status}] ${text}`);
+        return {ok:res.ok, status:res.status, text};
+      }catch(err){
+        log(`ERROR ${err}`, 'error');
+        throw err;
+      }
+    }
+
+    function renderOutputs(){
+      const container = document.getElementById('outputs');
+      container.innerHTML = '';
+      defaultPins.forEach(pin=>{
+        const el = document.createElement('div');
+        el.className = 'card';
+        el.style.padding = '12px';
+        el.style.display = 'flex';
+        el.style.flexDirection = 'column';
+        el.style.gap = '8px';
+
+        const head = document.createElement('div');
+        head.className = 'row';
+        head.style.justifyContent = 'space-between';
+        head.innerHTML = `<div style="font-weight:700">PIN ${pin}</div><div id="pin-${pin}-status" class="small">—</div>`;
+
+        const btn = document.createElement('button');
+        btn.textContent = 'Toggle';
+        btn.onclick = async ()=>{
+          btn.disabled = true;
+          const statusEl = document.getElementById(`pin-${pin}-status`);
+          const current = statusEl.dataset.state === '1' ? 1 : 0;
+          const newState = current ? 0 : 1;
+          try{
+            const r = await sendCommand(pin, newState);
+            if(r.ok){
+              statusEl.textContent = newState ? 'ON' : 'OFF';
+              statusEl.dataset.state = newState;
+              statusEl.className = newState ? 'enabled' : 'small';
+            }
+          }catch(e){}
+          btn.disabled = false;
+        };
+
+        el.appendChild(head);
+        el.appendChild(btn);
+        container.appendChild(el);
+      });
+    }
+
+    document.getElementById('btnPing').addEventListener('click', async ()=>{
+      const ip = document.getElementById('espIp').value.trim();
+      document.getElementById('ipShow').textContent = ip;
+      document.getElementById('connStatus').textContent = 'Conectando...';
+      try{
+        const tryUrls = [`http://${ip}/status`, `http://${ip}/`, `http://${ip}/health`];
+        let ok = false; let last = null;
+        for(const u of tryUrls){
+          try{
+            const r = await fetch(u, {cache:'no-store'});
+            const txt = await r.text();
+            last = `${u} [${r.status}] ${txt}`;
+            if(r.ok){
+              ok = true; document.getElementById('health').textContent = 'OK'; document.getElementById('health').className='status on';
+              break;
+            }
+          }catch(e){ last = e.toString(); }
+        }
+        document.getElementById('lastResp').textContent = last ? last.slice(0,120) : '';
+        document.getElementById('connStatus').textContent = ok ? 'Conectado' : 'No responde';
+        if(!ok) document.getElementById('health').textContent = 'No responde';
+        log(`Ping -> ${ip} : ${last}`);
+      }catch(err){
+        document.getElementById('connStatus').textContent = 'Error';
+        document.getElementById('health').textContent = 'Error';
+        log('Ping error: '+err,'error');
+      }
+    });
+
+    document.getElementById('btnRefresh').addEventListener('click', async ()=>{
+      const ip = document.getElementById('espIp').value.trim();
+      try{
+        const r = await fetch(`http://${ip}/status`);
+        const j = await r.json();
+        document.getElementById('uptime').textContent = j.uptime || JSON.stringify(j);
+        log('Estado recibido');
+      }catch(e){ log('No se pudo obtener estado: '+e,'error'); }
+    });
+
+    document.getElementById('btnUseGet').addEventListener('click', ()=>{usePost=false; log('Modo: GET');});
+    document.getElementById('btnUsePost').addEventListener('click', ()=>{usePost=true; log('Modo: POST');});
+
+    renderOutputs();
+    log('Panel listo. IP por defecto: 10.0.8.12');
+  </script>
+</body>
+</html>
